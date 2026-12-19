@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV Browser Probe</title>
+<style>
+  :root { --bg:#0b1220; --card:#141b2d; --line:#26304a; --text:#e8ecf5; --muted:#8b93a7; --accent:#6d5dfc; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:20px/1.4 system-ui,sans-serif; }
+  main { padding:48px 64px; max-width:1500px; }
+  h1 { font-size:40px; margin:0 0 6px; } p.lead { color:var(--muted); margin:0 0 28px; }
+  h2 { font-size:18px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:30px 0 12px; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+  a.tile { display:block; background:var(--card); border:2px solid var(--line); border-radius:18px; padding:20px 22px; color:var(--text); text-decoration:none; min-height:110px; }
+  a.tile:hover, a.tile:focus { border-color:var(--accent); outline:none; background:#1b2440; }
+  a.tile b { display:block; font-size:22px; margin-bottom:6px; } a.tile span { color:var(--muted); font-size:16px; }
+  .tag { display:block; width:fit-content; font-size:13px; padding:2px 8px; border-radius:8px; background:#26304a; color:#c9cfdd; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TV Browser Probe</h1>
+  <p class="lead">Phase-0-Machbarkeitstest. Mit dem iPhone steuern (QR-Code: OK lange drücken) oder mit Pfeiltasten + OK.</p>
+
+  <h2>Referenzfall</h2>
+  <div class="tiles">
+    <a class="tile" href="https://www.dramaboxdb.com/"><b>DramaBox (Web)</b><span>Laden, Login, Episode, Vollbild</span><div class="tag">URL vorab prüfen</div></a>
+    <a class="tile" href="https://www.google.com/search?q=DramaBox+web"><b>DramaBox suchen</b><span>Falls die URL oben nicht stimmt</span></a>
+    <a class="tile" href="https://accounts.google.com/"><b>Google-Login</b><span>Wird „disallowed_useragent“ angezeigt?</span><div class="tag">Login-Risiko</div></a>
+    <a class="tile" href="https://www.youtube.com/"><b>YouTube</b><span>Erkennung, Player, Vollbild</span></a>
+  </div>
+
+  <h2>Video &amp; DRM</h2>
+  <div class="tiles">
+    <a class="tile" href="https://shaka-player-demo.appspot.com/"><b>Shaka Player Demo</b><span>DASH/HLS, Widevine-Streams</span><div class="tag">DRM</div></a>
+    <a class="tile" href="https://reference.dashif.org/dash.js/latest/samples/drm/widevine.html"><b>dash.js Widevine</b><span>Widevine-Referenzstream</span><div class="tag">DRM</div></a>
+    <a class="tile" href="https://hlsjs.video-dev.org/demo/"><b>hls.js Demo</b><span>HLS über MediaSource</span></a>
+    <a class="tile" href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/video"><b>MDN &lt;video&gt;</b><span>Video in einem iframe</span><div class="tag">iframe</div></a>
+  </div>
+
+  <h2>Browser-Erkennung</h2>
+  <div class="tiles">
+    <a class="tile" href="https://httpbin.org/headers"><b>Gesendete Header</b><span>X-Requested-With sichtbar?</span></a>
+    <a class="tile" href="https://www.whatismybrowser.com/"><b>Browser-Erkennung</b><span>Als was erkennt uns ein Server?</span></a>
+    <a class="tile" href="https://browserleaks.com/client-hints"><b>Client Hints</b><span>Verrät Sec-CH-UA „Android“?</span></a>
+    <a class="tile" href="https://www.wikipedia.org/"><b>Wikipedia</b><span>Einfacher Navigations-/Scrolltest</span></a>
+  </div>
+</main>
+</body>
+</html>

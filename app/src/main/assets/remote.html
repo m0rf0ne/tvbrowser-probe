@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1220">
+<title>TV Browser Probe – Fernbedienung</title>
+<style>
+  :root { --bg:#0b1220; --card:#141b2d; --line:#26304a; --text:#e8ecf5; --muted:#8b93a7; --accent:#6d5dfc; --ok:#2fbf71; --warn:#f2b33d; --bad:#ef5a5a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system,system-ui,sans-serif; }
+  body { padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 24px); }
+  header { display:flex; align-items:center; gap:8px; position:sticky; top:0; background:var(--bg); padding:6px 0 8px; z-index:5; }
+  #dot { width:10px; height:10px; border-radius:50%; background:var(--warn); flex:none; }
+  #dot.ok { background:var(--ok); } #dot.bad { background:var(--bad); }
+  #conn { font-weight:600; } #rtt { margin-left:auto; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin:8px 0; }
+  #title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #url, #video { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  form { display:flex; gap:8px; margin:8px 0; }
+  input[type=text], input[type=url] { flex:1; min-width:0; font-size:16px; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:#0f1626; color:var(--text); }
+  button { font:inherit; color:var(--text); background:#1d263c; border:1px solid var(--line); border-radius:12px; padding:11px 10px; min-height:46px; }
+  button:active { background:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
+  .row { display:flex; gap:8px; margin:8px 0; } .row > * { flex:1; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .grid button { text-align:left; font-size:15px; }
+  .grid small, .hint { color:var(--muted); font-size:12px; display:block; }
+  #pad { height:46vh; min-height:260px; border-radius:18px; background:radial-gradient(circle at 50% 40%, #1b2440, #121a2c); border:1px solid var(--line);
+         display:flex; align-items:center; justify-content:center; text-align:center; color:var(--muted); touch-action:none; user-select:none; -webkit-user-select:none; margin:8px 0; }
+  #pad.tap { border-color:var(--accent); }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:22px 0 6px; }
+  label.set { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  select { font-size:15px; background:#0f1626; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:6px; }
+  input[type=range] { width:50%; }
+  textarea { width:100%; height:140px; background:#0f1626; color:var(--text); border:1px solid var(--line); border-radius:12px; font:12px ui-monospace,monospace; padding:8px; }
+  pre#log { white-space:pre-wrap; word-break:break-word; font:12px/1.45 ui-monospace,monospace; background:#0f1626; border:1px solid var(--line); border-radius:12px; padding:8px; max-height:340px; overflow:auto; margin:0; }
+  #flash { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 18px); transform:translateX(-50%); background:#000c; padding:9px 14px; border-radius:12px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  #flash.on { opacity:1; }
+</style>
+</head>
+<body>
+<header><span id="dot"></span><span id="conn">Verbinde …</span><span id="rtt"></span></header>
+
+<div class="card"><div id="title">–</div><div id="url"></div><div id="video"></div></div>
+
+<form id="urlform"><input id="urlin" type="url" inputmode="url" placeholder="URL oder Suchbegriff" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="primary">Senden</button></form>
+<div class="row"><button id="paste">Aus Zwischenablage</button><button id="lastUrl">Letzte URL</button></div>
+
+<div class="row">
+  <button data-cmd="GO_BACK">◀ Zurück</button><button data-cmd="GO_FORWARD">Vor ▶</button>
+  <button data-cmd="RELOAD">↻</button><button data-cmd="HOME">⌂</button>
+</div>
+
+<div id="pad"><div>Touchpad<br><small>1 Finger: Zeiger · Tippen: Klick<br>2 Finger ziehen: Scrollen · 2 Finger tippen: Zurück</small></div></div>
+
+<div class="row">
+  <button id="dbl">Doppelklick</button>
+  <button data-cmd="ZOOM" data-p='{"dir":"out"}'>Zoom −</button>
+  <button data-cmd="ZOOM" data-p='{"dir":"in"}'>Zoom +</button>
+</div>
+
+<form id="textform"><input id="textin" type="text" placeholder="Text ins fokussierte Feld am TV" autocomplete="off" autocapitalize="off"><button class="primary">Tippen</button></form>
+<div class="row">
+  <button data-cmd="KEY" data-p='{"key":"BACKSPACE"}'>⌫</button>
+  <button data-cmd="KEY" data-p='{"key":"ENTER"}'>⏎ Enter</button>
+  <button data-cmd="KEY" data-p='{"key":"TAB"}'>Tab</button>
+  <button data-cmd="KEY" data-p='{"key":"ESCAPE"}'>Esc</button>
+</div>
+
+<h2>Video · Experimente</h2>
+<div class="grid">
+  <button data-cmd="VIDEO" data-p='{"action":"toggle"}'>▶︎⏸ Play/Pause<small>per JavaScript</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"tap"}'>👆 Tap aufs Video<small>nativer Klick</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"fs"}'>⛶ Vollbild<small>per JavaScript</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"fs_tap"}'>⛶ Tap + Vollbild<small>nativer Klick, dann JS</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"maximize"}'>⤢ Maximieren<small>CSS, ohne Fullscreen-API</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"restore"}'>⤡ Normalgröße<small>CSS zurücksetzen</small></button>
+  <button data-cmd="VIDEO" data-p='{"action":"seek","arg":-10}'>⏪ −10 s</button>
+  <button data-cmd="VIDEO" data-p='{"action":"seek","arg":10}'>⏩ +10 s</button>
+  <button data-cmd="VIDEO" data-p='{"action":"mute"}'>🔇 Ton an/aus</button>
+  <button data-cmd="VIDEO" data-p='{"action":"exitfs"}'>✕ Vollbild beenden</button>
+</div>
+<p class="hint">Vergleiche „per JavaScript“ mit „nativer Klick“. Klappt nur der native Weg (Fehler wie NotAllowedError), ist Risiko 1 aus dem Premortem bestätigt. Ergebnisse stehen im Protokoll unten.</p>
+
+<h2>Einstellungen</h2>
+<div class="card">
+  <label class="set">Mausgeschwindigkeit <input id="sens" type="range" min="0.5" max="4" step="0.1" value="1.6"></label>
+  <label class="set">User-Agent
+    <select data-set="uaMode"><option value="default">WebView (Standard)</option><option value="clean">ohne „wv“-Kennung</option><option value="desktop">Desktop (Windows)</option></select></label>
+  <label class="set">X-Requested-With-Header unterdrücken <input type="checkbox" data-set="suppressXrw"></label>
+  <label class="set">Klick-Art
+    <select data-set="clickMode"><option value="touch">Touch-Event</option><option value="mouse">Maus-Event</option></select></label>
+  <label class="set">Scrollen
+    <select data-set="scrollMode"><option value="wheel">Mausrad-Event (nativ)</option><option value="js">JavaScript</option></select></label>
+  <label class="set">Autoplay nur nach Nutzergeste <input type="checkbox" data-set="requireGesture"></label>
+  <label class="set">DRM-Berechtigung gewähren <input type="checkbox" data-set="grantProtectedMedia"></label>
+  <div class="row"><button data-cmd="PANEL">QR-Panel am TV ein/aus</button></div>
+</div>
+
+<h2>Diagnose</h2>
+<div class="row"><button id="diag" class="primary">Bericht erstellen</button><button id="dl">Speichern</button><button id="copy">Kopieren</button></div>
+<p class="hint">Für vollständige DRM-Werte den Bericht auf der Startseite (⌂) erstellen – EME braucht HTTPS.</p>
+<textarea id="report" readonly placeholder="Noch kein Bericht"></textarea>
+
+<h2>Protokoll</h2>
+<pre id="log"></pre>
+<div id="flash"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var ws = null, retry = 0, lastMsg = 0, reqId = 0, everOpened = false, reportText = '', timer = null;
+
+  function setConn(cls, text) { $('#dot').className = cls; $('#conn').textContent = text; }
+  function flash(msg) { var f = $('#flash'); f.textContent = msg; f.classList.add('on'); clearTimeout(flash.t); flash.t = setTimeout(function () { f.classList.remove('on'); }, 2200); }
+
+  function connect() {
+    clearTimeout(timer);
+    if (!token) { setConn('bad', 'Kein Token – QR-Code am TV scannen'); return; }
+    setConn('', retry ? 'Erneuter Verbindungsversuch …' : 'Verbinde …');
+    var sock;
+    try { sock = new WebSocket('ws://' + location.host + '/ws?t=' + encodeURIComponent(token)); } catch (e) { schedule(); return; }
+    ws = sock;
+    sock.onopen = function () { retry = 0; everOpened = true; lastMsg = Date.now(); setConn('ok', 'TV verbunden'); send('HELLO'); };
+    sock.onmessage = function (ev) { lastMsg = Date.now(); var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+    sock.onclose = function () { if (ws === sock) { ws = null; schedule(); } };
+  }
+  function schedule() {
+    var d = Math.min(5000, 500 * Math.pow(2, retry++));
+    if (!everOpened && retry > 4) setConn('bad', 'TV nicht erreichbar – App gestartet? Gleiches WLAN? QR neu scannen');
+    else setConn('bad', 'Verbindung unterbrochen – neuer Versuch in ' + Math.max(1, Math.round(d / 1000)) + ' s');
+    timer = setTimeout(connect, d);
+  }
+  function drop() { if (ws) { var s = ws; ws = null; s.onclose = null; try { s.close(); } catch (e) {} } schedule(); }
+
+  setInterval(function () {
+    if (ws && ws.readyState === 1) {
+      if (Date.now() - lastMsg > 12000) { drop(); return; }   // tote Verbindung (z. B. WLAN-Wechsel)
+      send('PING', { t: Date.now() });
+    }
+  }, 4000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && (!ws || ws.readyState > 1)) { retry = 0; connect(); }
+  });
+
+  function send(type, payload) {
+    if (!ws || ws.readyState !== 1) { if (type !== 'MOUSE_MOVE' && type !== 'SCROLL' && type !== 'PING') flash('Nicht verbunden'); return null; }
+    var id = 'r' + (++reqId);
+    ws.send(JSON.stringify({ type: type, requestId: id, payload: payload || {} }));
+    return id;
+  }
+
+  function fmt(s) { if (!(s >= 0)) return '–'; s = Math.floor(s); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function onMsg(m) {
+    switch (m.type) {
+      case 'PONG': $('#rtt').textContent = (Date.now() - m.t) + ' ms'; break;
+      case 'STATUS': renderStatus(m); break;
+      case 'LOG': addLog(m.line); break;
+      case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); break;
+      case 'DIAG': reportText = JSON.stringify(m.report, null, 2); $('#report').value = reportText; flash('Bericht erstellt'); break;
+    }
+  }
+  function renderStatus(m) {
+    $('#title').textContent = m.title || '–';
+    $('#url').textContent = m.url || '';
+    var v = m.video, t = '';
+    if (m.fullscreen) t = '⛶ Vollbild aktiv · ';
+    if (v && v.state) t += (v.state.paused ? '⏸ pausiert ' : '▶︎ läuft ') + fmt(v.state.t) + ' / ' + fmt(v.state.d) +
+      ' · ' + v.state.srcType + (v.state.encrypted ? ' · DRM' : '') + (v.main ? '' : ' · im iframe');
+    else t += 'Kein Video erkannt';
+    $('#video').textContent = t;
+    var s = m.settings || {};
+    document.querySelectorAll('[data-set]').forEach(function (el) {
+      var k = el.getAttribute('data-set'); if (!(k in s)) return;
+      if (el.type === 'checkbox') el.checked = !!s[k]; else el.value = s[k];
+    });
+  }
+  function addLog(line) {
+    var el = $('#log');
+    el.textContent = line + '\n' + el.textContent.split('\n').slice(0, 250).join('\n');
+  }
+
+  // Buttons mit data-cmd
+  document.querySelectorAll('[data-cmd]').forEach(function (b) {
+    b.addEventListener('click', function () { send(b.getAttribute('data-cmd'), JSON.parse(b.getAttribute('data-p') || '{}')); });
+  });
+  document.querySelectorAll('[data-set]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      var p = {}; p[el.getAttribute('data-set')] = el.type === 'checkbox' ? el.checked : el.value; send('SET', p);
+    });
+  });
+
+  // URL senden
+  function sendUrl(u) {
+    u = (u || '').trim(); if (!u) return;
+    if (send('OPEN_URL', { url: u })) { try { localStorage.setItem('tvb.last', u); } catch (e) {} }
+  }
+  $('#urlform').addEventListener('submit', function (e) { e.preventDefault(); sendUrl($('#urlin').value); $('#urlin').blur(); });
+  $('#lastUrl').addEventListener('click', function () { var u = ''; try { u = localStorage.getItem('tvb.last') || ''; } catch (e) {} if (u) sendUrl(u); else flash('Noch keine URL gesendet'); });
+  $('#paste').addEventListener('click', function () {
+    if (!navigator.clipboard || !navigator.clipboard.readText) { flash('Bitte manuell ins Feld einfügen (Zwischenablage braucht HTTPS)'); $('#urlin').focus(); return; }
+    navigator.clipboard.readText().then(function (t) { $('#urlin').value = t; sendUrl(t); }, function () { flash('Zugriff auf Zwischenablage verweigert'); });
+  });
+
+  // Text
+  $('#textform').addEventListener('submit', function (e) {
+    e.preventDefault(); var t = $('#textin').value; if (!t) { send('KEY', { key: 'ENTER' }); return; }
+    send('KEY_INPUT', { text: t }); $('#textin').value = '';
+  });
+  $('#dbl').addEventListener('click', function () { send('MOUSE_CLICK', { double: true }); });
+
+  // Touchpad
+  var pad = $('#pad'), st = null, acc = { mx: 0, my: 0, sx: 0, sy: 0 }, raf = 0;
+  function flush() {
+    raf = 0;
+    if (acc.mx || acc.my) { send('MOUSE_MOVE', { dx: acc.mx, dy: acc.my }); acc.mx = acc.my = 0; }
+    if (acc.sx || acc.sy) { send('SCROLL', { dx: acc.sx, dy: acc.sy }); acc.sx = acc.sy = 0; }
+  }
+  function queue() { if (!raf) raf = requestAnimationFrame(flush); }
+  function avg(t) { var x = 0, y = 0; for (var i = 0; i < t.length; i++) { x += t[i].clientX; y += t[i].clientY; } return { x: x / t.length, y: y / t.length }; }
+  function sens() { return parseFloat($('#sens').value) || 1.6; }
+  pad.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    if (!st) st = { start: Date.now(), moved: 0, max: 0 };
+    st.max = Math.max(st.max, e.touches.length); st.last = avg(e.touches); st.n = e.touches.length;
+  }, { passive: false });
+  pad.addEventListener('touchmove', function (e) {
+    e.preventDefault(); if (!st) return;
+    var p = avg(e.touches);
+    if (e.touches.length !== st.n) { st.last = p; st.n = e.touches.length; return; }
+    var dx = p.x - st.last.x, dy = p.y - st.last.y; st.last = p; st.moved += Math.abs(dx) + Math.abs(dy);
+    if (e.touches.length === 1) {
+      var f = sens() * (1 + Math.min(Math.hypot(dx, dy), 40) / 12);  // Beschleunigung
+      acc.mx += dx * f; acc.my += dy * f;
+    } else { acc.sx += dx * 2; acc.sy += dy * 2; }
+    queue();
+  }, { passive: false });
+  pad.addEventListener('touchend', function (e) {
+    e.preventDefault(); if (!st) return;
+    if (e.touches.length > 0) { st.last = avg(e.touches); st.n = e.touches.length; return; }
+    if (st.moved < 10 && Date.now() - st.start < 300) {
+      if (st.max === 1) { send('MOUSE_CLICK'); pad.classList.add('tap'); setTimeout(function () { pad.classList.remove('tap'); }, 120); }
+      else if (st.max === 2) send('GO_BACK');
+    }
+    st = null;
+  }, { passive: false });
+  pad.addEventListener('touchcancel', function () { st = null; });
+  // Maus (zum Testen am Laptop)
+  var md = null;
+  pad.addEventListener('mousedown', function (e) { md = { x: e.clientX, y: e.clientY, moved: 0 }; });
+  window.addEventListener('mousemove', function (e) { if (!md) return; var dx = e.clientX - md.x, dy = e.clientY - md.y; md.x = e.clientX; md.y = e.clientY; md.moved += Math.abs(dx) + Math.abs(dy); acc.mx += dx * sens(); acc.my += dy * sens(); queue(); });
+  window.addEventListener('mouseup', function () { if (md && md.moved < 4) send('MOUSE_CLICK'); md = null; });
+  pad.addEventListener('wheel', function (e) { e.preventDefault(); acc.sx -= e.deltaX; acc.sy -= e.deltaY; queue(); }, { passive: false });
+
+  // Diagnose
+  $('#diag').addEventListener('click', function () { send('DIAG'); flash('Bericht wird erstellt …'); });
+  $('#copy').addEventListener('click', function () {
+    var t = $('#report'); if (!t.value) return flash('Erst Bericht erstellen');
+    t.removeAttribute('readonly'); t.select(); t.setSelectionRange(0, t.value.length);
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    t.setAttribute('readonly', ''); flash(ok ? 'Kopiert' : 'Bitte manuell kopieren');
+  });
+  $('#dl').addEventListener('click', function () {
+    if (!reportText) return flash('Erst Bericht erstellen');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([reportText], { type: 'application/json' }));
+    a.download = 'tvbrowser-probe-bericht-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  connect();
+})();
+</script>
+</body>
+</html>
