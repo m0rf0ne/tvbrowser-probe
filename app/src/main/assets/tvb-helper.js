@@ -199,24 +199,44 @@
   }
 
   // --- Login-Hilfe ------------------------------------------------------------------
+  // Durchsucht auch offene Shadow-DOMs (Web Components), die querySelectorAll sonst nicht findet.
+  function deepAll(sel) {
+    var out = [], roots = [document], seen = 0;
+    while (roots.length && seen < 5000) {
+      var r = roots.shift();
+      Array.prototype.push.apply(out, r.querySelectorAll(sel));
+      var all = r.querySelectorAll('*');
+      for (var i = 0; i < all.length; i++) { seen++; if (all[i].shadowRoot) roots.push(all[i].shadowRoot); }
+    }
+    return out;
+  }
+  function deepActive() {
+    var el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  }
   function visible(el) {
     var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
   }
   function loginFields() {
-    var ins = Array.prototype.slice.call(document.querySelectorAll('input')).filter(function (i) {
-      return visible(i) && !i.disabled && !i.readOnly;
-    });
+    var ins = deepAll('input').filter(function (i) { return visible(i) && !i.disabled && !i.readOnly; });
     var isText = function (i) { return /^(text|email|tel|)$/.test(i.type || ''); };
     var hint = function (i) {
       return /^(email|tel)$/.test(i.type) || /username|email/.test(i.autocomplete || '') ||
-        /mail|user|login|account|phone|konto/i.test([i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' '));
+        /mail|user|login|account|phone|konto|benutzer/i.test([i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' '));
     };
     var pw = null, user = null, k;
     for (k = 0; k < ins.length; k++) if (ins[k].type === 'password') { pw = ins[k]; break; }
     if (pw) for (k = ins.indexOf(pw) - 1; k >= 0; k--) if (isText(ins[k])) { user = ins[k]; break; }
     if (!user) for (k = 0; k < ins.length; k++) if (isText(ins[k]) && hint(ins[k])) { user = ins[k]; break; }
     return { pw: pw, user: user };
+  }
+  function focusKind() {
+    if (!document.hasFocus()) return null;
+    var el = deepActive();
+    if (!editable(el)) return null;
+    return el.type === 'password' ? 'password' : 'text';
   }
   function setVal(el, v) {
     var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
@@ -226,8 +246,19 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function findLogin() {
-    var f = loginFields();
-    if (f.pw || f.user) send({ t: 'loginform', pw: !!f.pw, user: !!f.user });
+    var f = loginFields(), fk = focusKind();
+    if (f.pw || f.user || fk) send({ t: 'loginform', pw: !!f.pw, user: !!f.user, focus: fk });
+    if (isTop) {
+      // Nur Struktur, niemals Werte
+      var all = deepAll('input'), vis = all.filter(visible), types = {};
+      vis.forEach(function (i) { types[i.type || 'text'] = (types[i.type || 'text'] || 0) + 1; });
+      var hosts = Array.prototype.slice.call(document.querySelectorAll('iframe')).map(function (f) {
+        try { return new URL(f.src, location.href).host; } catch (e) { return '?'; }
+      }).filter(function (h) { return h; });
+      send({ t: 'logindiag', inputs: all.length, visible: vis.length, types: types,
+        shadow: deepAll('*').filter(function (e) { return e.shadowRoot; }).length,
+        iframes: hosts.slice(0, 6), editables: deepAll('[contenteditable=true]').length });
+    }
   }
   function fillLogin(o) {
     var f = loginFields(), done = [];
@@ -235,6 +266,9 @@
     if (f.pw && o.pass) { setVal(f.pw, o.pass); done.push('Passwort'); }
     if (f.pw) f.pw.focus(); else if (f.user) f.user.focus();
     send({ t: 'login', fields: done });
+  }
+  function applyZoom(v) {
+    document.documentElement.style.zoom = (v && v !== 100) ? String(v / 100) : '';
   }
 
   // --- Befehle von der App --------------------------------------------------------
@@ -273,6 +307,8 @@
       case 'diag': diag(); return;
       case 'findlogin': findLogin(); return;
       case 'login': fillLogin(o); return;
+      case 'focuskind': send({ t: 'focus', kind: focusKind() }); return;
+      case 'zoom': applyZoom(o.v); return;
     }
   }
 

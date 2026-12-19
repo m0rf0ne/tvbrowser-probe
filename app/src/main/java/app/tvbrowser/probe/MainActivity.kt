@@ -98,9 +98,12 @@ class MainActivity : Activity() {
 
     /** Zugangsdaten werden nur im Speicher gehalten, nie geloggt und nur an EINEN passenden Frame geschickt. */
     private class LoginSearch(val user: String, val pass: String, val submit: Boolean, val reply: (Boolean, String) -> Unit) {
-        val candidates = mutableListOf<FrameInfo>()
+        val candidates = mutableListOf<Pair<FrameInfo, JSONObject>>()
         var sent = false
+        var diag: JSONObject? = null
     }
+    private var pendingFocus: ((String?) -> Unit)? = null
+    private val prefs by lazy { getSharedPreferences("probe", MODE_PRIVATE) }
 
     private var okLongHandled = false
 
@@ -115,6 +118,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        settings.pageZoom = prefs.getInt("pageZoom", 100)
         helperJs = assets.open("tvb-helper.js").bufferedReader().use { it.readText() }
         buildUi()
         WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect über adb
@@ -462,7 +466,10 @@ class MainActivity : Activity() {
         f.lastSeen = SystemClock.elapsedRealtime()
         val where = if (isMain) "Hauptframe" else "iframe $origin"
         when (o.optString("t")) {
-            "hello" -> f.href = o.optString("href")
+            "hello" -> {
+                f.href = o.optString("href")
+                if (isMain && settings.pageZoom != 100) post(f, JSONObject().put("cmd", "zoom").put("v", settings.pageZoom))
+            }
             "videos" -> {
                 val before = f.videos
                 val wasPaused = f.state?.optBoolean("paused", true)
@@ -483,7 +490,9 @@ class MainActivity : Activity() {
             }
             "loc" -> { pendingLoc?.invoke(o); pendingLoc = null }
             "diag" -> { pendingDiag?.invoke(o); pendingDiag = null }
-            "loginform" -> loginSearch?.let { if (!it.sent && (o.optBoolean("pw") || o.optBoolean("user"))) it.candidates.add(f) }
+            "loginform" -> loginSearch?.let { if (!it.sent) it.candidates.add(f to o) }
+            "logindiag" -> loginSearch?.let { it.diag = o }
+            "focus" -> { val cb = pendingFocus; pendingFocus = null; cb?.invoke(if (o.isNull("kind")) null else o.optString("kind")) }
             "login" -> onLoginFilled(o)
             "log" -> log("[$where] ${o.optString("msg")}")
         }
@@ -656,7 +665,14 @@ class MainActivity : Activity() {
                 }
                 if (code < 0) ack(false, "Unbekannte Taste") else { injector.key(code); ack(true) }
             }
-            "ZOOM" -> { val ok = if (p.optString("dir") == "in") webView.zoomIn() else webView.zoomOut(); ack(ok) }
+            "ZOOM" -> {
+                val step = if (p.optString("dir") == "in") 10 else -10
+                settings.pageZoom = (settings.pageZoom + step).coerceIn(40, 200)
+                prefs.edit().putInt("pageZoom", settings.pageZoom).apply()
+                mainFrame()?.let { post(it, JSONObject().put("cmd", "zoom").put("v", settings.pageZoom)) }
+                log("Seitengröße: ${settings.pageZoom} %")
+                ack(true, "Seitengröße ${settings.pageZoom} %")
+            }
             "VIDEO" -> videoCommand(p.optString("action"), p.optDouble("arg", 0.0), ::ack)
             "SET" -> { applySettings(p); ack(true); broadcastStatus() }
             "DIAG" -> collectDiag(reply)
@@ -709,28 +725,73 @@ class MainActivity : Activity() {
     private fun chooseLoginFrame(s: LoginSearch) {
         if (loginSearch !== s) return
         val mainHost = Uri.parse(webView.url ?: "").host ?: ""
-        val trusted = s.candidates.filter { f ->
+        fun trusted(f: FrameInfo): Boolean {
             val h = Uri.parse(f.origin).host ?: ""
-            f.isMain || (mainHost.isNotEmpty() && registrableHost(h) == registrableHost(mainHost))
+            return f.isMain || (mainHost.isNotEmpty() && registrableHost(h) == registrableHost(mainHost))
         }
-        val target = trusted.firstOrNull { it.isMain } ?: trusted.firstOrNull()
-        if (target == null) {
-            loginSearch = null
-            val foreign = s.candidates.firstOrNull()
-            if (foreign != null) {
-                log("Login: Formular nur in fremdem Frame (${foreign.origin}) – aus Sicherheitsgründen nicht ausgefüllt")
-                s.reply(false, "Anmeldeformular gehört zu einer fremden Seite – bitte per Tippen eingeben")
-            } else {
-                log("Login: kein Anmeldeformular sichtbar")
-                s.reply(false, "Kein Anmeldeformular sichtbar – erst am TV auf „Anmelden“ tippen")
-            }
+        val ok = s.candidates.filter { trusted(it.first) }
+        val form = ok.filter { it.second.optBoolean("pw") || it.second.optBoolean("user") }
+        val target = (form.firstOrNull { it.first.isMain } ?: form.firstOrNull())?.first
+        if (target != null) {
+            s.sent = true
+            post(target, JSONObject().put("cmd", "login").put("user", s.user).put("pass", s.pass))
+            main.postDelayed({
+                if (loginSearch === s) { loginSearch = null; s.reply(false, "Formular hat nicht reagiert") }
+            }, 1500)
             return
         }
-        s.sent = true
-        post(target, JSONObject().put("cmd", "login").put("user", s.user).put("pass", s.pass))
+        // Fallback: Feld, in das am TV gerade getippt wird (z. B. Formular in Shadow-DOM oder ungewöhnlich gebaut)
+        val focused = ok.firstOrNull { !it.second.isNull("focus") && it.second.has("focus") }
+        if (focused != null) {
+            s.sent = true
+            loginSearch = null
+            typeLogin(s, focused.first, focused.second.optString("focus"))
+            return
+        }
+        loginSearch = null
+        s.diag?.let { d ->
+            log("Login-Diagnose: ${d.optInt("inputs")} Eingabefelder (${d.optInt("visible")} sichtbar), Typen ${d.optJSONObject("types")}, " +
+                "Shadow-DOM ${d.optInt("shadow")}, iframes ${d.optJSONArray("iframes")}")
+        }
+        val foreign = s.candidates.firstOrNull { !trusted(it.first) }
+        if (foreign != null) {
+            log("Login: Formular nur in fremdem Frame (${foreign.first.origin}) – nicht automatisch ausgefüllt")
+            s.reply(false, "Anmeldung läuft über eine fremde Seite – tippe am TV ins E-Mail-Feld und sende erneut")
+        } else {
+            log("Login: kein Anmeldeformular erkannt")
+            s.reply(false, "Kein Formular erkannt – tippe am TV ins E-Mail-Feld und sende dann erneut")
+        }
+    }
+
+    /** Tippt die Daten als echte Tastendrücke ins fokussierte Feld. Das Passwort nur in ein Passwortfeld. */
+    private fun typeLogin(s: LoginSearch, frame: FrameInfo, kind: String) {
+        fun typeInto(text: String) {
+            if (!injector.text(text)) post(frame, JSONObject().put("cmd", "insert").put("text", text))
+        }
+        fun typePassword() {
+            if (s.pass.isEmpty()) { s.reply(true, "E-Mail eingetragen"); return }
+            typeInto(s.pass)
+            log("Login: Passwort ins Passwortfeld getippt")
+            if (s.submit) { main.postDelayed({ injector.key(KeyEvent.KEYCODE_ENTER) }, 250); s.reply(true, "Eingetippt und abgeschickt") }
+            else s.reply(true, "Eingetippt – am TV auf „Anmelden“ tippen")
+        }
+        if (kind == "password") { typePassword(); return }
+        if (s.user.isEmpty()) { s.reply(false, "Fokus liegt auf einem Textfeld – für das Passwort ins Passwortfeld tippen"); return }
+        typeInto(s.user)
+        log("Login: E-Mail ins fokussierte Feld getippt")
         main.postDelayed({
-            if (loginSearch === s) { loginSearch = null; s.reply(false, "Formular hat nicht reagiert") }
-        }, 1500)
+            injector.key(KeyEvent.KEYCODE_TAB)
+            main.postDelayed({
+                pendingFocus = { k ->
+                    if (k == "password") typePassword()
+                    else s.reply(true, "E-Mail eingetragen – tippe am TV ins Passwortfeld und sende erneut")
+                }
+                post(frame, JSONObject().put("cmd", "focuskind"))
+                main.postDelayed({
+                    if (pendingFocus != null) { pendingFocus = null; s.reply(true, "E-Mail eingetragen – tippe am TV ins Passwortfeld und sende erneut") }
+                }, 1000)
+            }, 300)
+        }, 200)
     }
 
     private fun onLoginFilled(o: JSONObject) {

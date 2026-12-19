@@ -57,8 +57,8 @@
 
 <div class="row">
   <button id="dbl">Doppelklick</button>
-  <button data-cmd="ZOOM" data-p='{"dir":"out"}'>Zoom −</button>
-  <button data-cmd="ZOOM" data-p='{"dir":"in"}'>Zoom +</button>
+  <button data-cmd="ZOOM" data-p='{"dir":"out"}'>Seite kleiner</button>
+  <button data-cmd="ZOOM" data-p='{"dir":"in"}'>Seite größer</button>
 </div>
 
 <form id="textform"><input id="textin" type="text" placeholder="Text ins fokussierte Feld am TV" autocomplete="off" autocapitalize="off"><button class="primary">Tippen</button></form>
@@ -71,7 +71,7 @@
 
 <h2>Anmelden</h2>
 <form id="loginform" class="card" autocomplete="on">
-  <p class="hint" style="margin-top:0">Erst am TV die Anmeldemaske öffnen (z. B. auf „Login“ tippen), dann hier ausfüllen.</p>
+  <p class="hint" style="margin-top:0">Am TV die Anmeldemaske öffnen. Wird das Formular nicht erkannt: am TV ins E-Mail-Feld tippen und hier erneut senden.</p>
   <input id="lguser" name="username" type="email" inputmode="email" autocomplete="username" placeholder="E-Mail" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;margin-bottom:8px">
   <input id="lgpass" name="password" type="password" autocomplete="current-password" placeholder="Passwort" style="width:100%;margin-bottom:8px">
   <label class="set" style="border:0">Danach automatisch absenden <input id="lgsubmit" type="checkbox" checked></label>
@@ -170,7 +170,7 @@
       case 'PONG': $('#rtt').textContent = (Date.now() - m.t) + ' ms'; break;
       case 'STATUS': renderStatus(m); break;
       case 'LOG': addLog(m.line); break;
-      case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); else if (m.for === 'LOGIN') flash('✓ ' + m.info); break;
+      case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); else if (m.for === 'LOGIN') { flash('✓ ' + m.info); if (!/E-Mail eingetragen/.test(m.info)) $('#lgpass').value = ''; } else if (m.for === 'ZOOM') flash(m.info); break;
       case 'DIAG': reportText = JSON.stringify(m.report, null, 2); $('#report').value = reportText; flash('Bericht erstellt'); break;
     }
   }
@@ -225,7 +225,7 @@
     e.preventDefault();
     var u = $('#lguser').value.trim(), p = $('#lgpass').value;
     if (!u && !p) { flash('E-Mail und Passwort eingeben'); return; }
-    if (send('LOGIN', { user: u, pass: p, submit: $('#lgsubmit').checked })) { flash('Wird am TV eingetragen …'); $('#lgpass').value = ''; $('#lgpass').blur(); }
+    if (send('LOGIN', { user: u, pass: p, submit: $('#lgsubmit').checked })) { flash('Wird am TV eingetragen …'); $('#lgpass').blur(); }
   });
   $('#dbl').addEventListener('click', function () { send('MOUSE_CLICK', { double: true }); });
 

@@ -36,11 +36,12 @@ class ProbeSettings {
     var scrollMode = "wheel"        // wheel | js
     var requireGesture = true       // WebSettings.mediaPlaybackRequiresUserGesture
     var grantProtectedMedia = true  // Widevine-Berechtigung automatisch gewähren
+    var pageZoom = 100              // Seitengröße in % (CSS-Zoom im Hauptframe)
 
     fun toJson(): JSONObject = JSONObject()
         .put("uaMode", uaMode).put("suppressXrw", suppressXrw).put("clickMode", clickMode)
         .put("scrollMode", scrollMode).put("requireGesture", requireGesture)
-        .put("grantProtectedMedia", grantProtectedMedia)
+        .put("grantProtectedMedia", grantProtectedMedia).put("pageZoom", pageZoom)
 }
 
 class FrameInfo(val proxy: JavaScriptReplyProxy, val origin: String, val isMain: Boolean) {
