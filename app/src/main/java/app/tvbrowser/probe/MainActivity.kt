@@ -94,6 +94,13 @@ class MainActivity : Activity() {
     private val frames = LinkedHashMap<JavaScriptReplyProxy, FrameInfo>()
     private var pendingLoc: ((JSONObject) -> Unit)? = null
     private var pendingDiag: ((JSONObject) -> Unit)? = null
+    private var loginSearch: LoginSearch? = null
+
+    /** Zugangsdaten werden nur im Speicher gehalten, nie geloggt und nur an EINEN passenden Frame geschickt. */
+    private class LoginSearch(val user: String, val pass: String, val submit: Boolean, val reply: (Boolean, String) -> Unit) {
+        val candidates = mutableListOf<FrameInfo>()
+        var sent = false
+    }
 
     private var okLongHandled = false
 
@@ -131,6 +138,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        CookieManager.getInstance().flush() // Anmeldung überlebt App-Neustart
         webView.onPause()
         super.onPause()
     }
@@ -475,6 +483,8 @@ class MainActivity : Activity() {
             }
             "loc" -> { pendingLoc?.invoke(o); pendingLoc = null }
             "diag" -> { pendingDiag?.invoke(o); pendingDiag = null }
+            "loginform" -> loginSearch?.let { if (!it.sent && (o.optBoolean("pw") || o.optBoolean("user"))) it.candidates.add(f) }
+            "login" -> onLoginFilled(o)
             "log" -> log("[$where] ${o.optString("msg")}")
         }
     }
@@ -650,6 +660,7 @@ class MainActivity : Activity() {
             "VIDEO" -> videoCommand(p.optString("action"), p.optDouble("arg", 0.0), ::ack)
             "SET" -> { applySettings(p); ack(true); broadcastStatus() }
             "DIAG" -> collectDiag(reply)
+            "LOGIN" -> startLogin(p.optString("user"), p.optString("pass"), p.optBoolean("submit", true), ::ack)
             else -> ack(false, "Unbekannter Befehl: $type")
         }
     }
@@ -679,6 +690,62 @@ class MainActivity : Activity() {
             }
             else -> ack(false, "Unbekannte Video-Aktion")
         }
+    }
+
+    // ------------------------------------------------------------------ Login-Hilfe
+
+    private fun registrableHost(host: String): String = host.split('.').takeLast(2).joinToString(".")
+
+    private fun startLogin(user: String, pass: String, submit: Boolean, ack: (Boolean, String) -> Unit) {
+        if (user.isEmpty() && pass.isEmpty()) { ack(false, "E-Mail oder Passwort fehlt"); return }
+        val all = liveFrames()
+        if (all.isEmpty()) { ack(false, "Seite noch nicht bereit"); return }
+        val search = LoginSearch(user, pass, submit, ack)
+        loginSearch = search
+        all.forEach { post(it, JSONObject().put("cmd", "findlogin")) }
+        main.postDelayed({ chooseLoginFrame(search) }, 700)
+    }
+
+    private fun chooseLoginFrame(s: LoginSearch) {
+        if (loginSearch !== s) return
+        val mainHost = Uri.parse(webView.url ?: "").host ?: ""
+        val trusted = s.candidates.filter { f ->
+            val h = Uri.parse(f.origin).host ?: ""
+            f.isMain || (mainHost.isNotEmpty() && registrableHost(h) == registrableHost(mainHost))
+        }
+        val target = trusted.firstOrNull { it.isMain } ?: trusted.firstOrNull()
+        if (target == null) {
+            loginSearch = null
+            val foreign = s.candidates.firstOrNull()
+            if (foreign != null) {
+                log("Login: Formular nur in fremdem Frame (${foreign.origin}) – aus Sicherheitsgründen nicht ausgefüllt")
+                s.reply(false, "Anmeldeformular gehört zu einer fremden Seite – bitte per Tippen eingeben")
+            } else {
+                log("Login: kein Anmeldeformular sichtbar")
+                s.reply(false, "Kein Anmeldeformular sichtbar – erst am TV auf „Anmelden“ tippen")
+            }
+            return
+        }
+        s.sent = true
+        post(target, JSONObject().put("cmd", "login").put("user", s.user).put("pass", s.pass))
+        main.postDelayed({
+            if (loginSearch === s) { loginSearch = null; s.reply(false, "Formular hat nicht reagiert") }
+        }, 1500)
+    }
+
+    private fun onLoginFilled(o: JSONObject) {
+        val s = loginSearch ?: return
+        loginSearch = null
+        val fields = o.optJSONArray("fields")
+        val names = (0 until (fields?.length() ?: 0)).map { fields!!.getString(it) }
+        log("Login: ${if (names.isEmpty()) "nichts" else names.joinToString(" + ")} eingetragen") // keine Werte!
+        if (names.isEmpty()) { s.reply(false, "Felder gefunden, aber nichts eingetragen"); return }
+        if (s.submit && names.contains("Passwort")) {
+            main.postDelayed({ injector.key(KeyEvent.KEYCODE_ENTER) }, 250)
+            s.reply(true, "Eingetragen und abgeschickt")
+        } else if (!names.contains("Passwort")) {
+            s.reply(true, "E-Mail eingetragen – weiter am TV, dann erneut für das Passwort")
+        } else s.reply(true, "Eingetragen – am TV auf „Anmelden“ tippen")
     }
 
     private fun typeText(text: String) {

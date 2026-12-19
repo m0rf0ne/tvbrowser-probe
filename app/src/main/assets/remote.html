@@ -19,7 +19,7 @@
   #title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #url, #video { color:var(--muted); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   form { display:flex; gap:8px; margin:8px 0; }
-  input[type=text], input[type=url] { flex:1; min-width:0; font-size:16px; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:#0f1626; color:var(--text); }
+  input[type=text], input[type=url], input[type=email], input[type=password] { flex:1; min-width:0; font-size:16px; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:#0f1626; color:var(--text); }
   button { font:inherit; color:var(--text); background:#1d263c; border:1px solid var(--line); border-radius:12px; padding:11px 10px; min-height:46px; }
   button:active { background:var(--accent); }
   button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
@@ -68,6 +68,16 @@
   <button data-cmd="KEY" data-p='{"key":"TAB"}'>Tab</button>
   <button data-cmd="KEY" data-p='{"key":"ESCAPE"}'>Esc</button>
 </div>
+
+<h2>Anmelden</h2>
+<form id="loginform" class="card" autocomplete="on">
+  <p class="hint" style="margin-top:0">Erst am TV die Anmeldemaske öffnen (z. B. auf „Login“ tippen), dann hier ausfüllen.</p>
+  <input id="lguser" name="username" type="email" inputmode="email" autocomplete="username" placeholder="E-Mail" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;margin-bottom:8px">
+  <input id="lgpass" name="password" type="password" autocomplete="current-password" placeholder="Passwort" style="width:100%;margin-bottom:8px">
+  <label class="set" style="border:0">Danach automatisch absenden <input id="lgsubmit" type="checkbox" checked></label>
+  <button class="primary" style="width:100%">Am TV anmelden</button>
+  <p class="hint">Das Passwort wird nicht gespeichert und nicht protokolliert. Es geht im WLAN unverschlüsselt an den TV – nur im eigenen, geschützten WLAN verwenden. Nach einmaliger Anmeldung bleibt die Seite in der Regel angemeldet.</p>
+</form>
 
 <h2>Video · Experimente</h2>
 <div class="grid">
@@ -160,7 +170,7 @@
       case 'PONG': $('#rtt').textContent = (Date.now() - m.t) + ' ms'; break;
       case 'STATUS': renderStatus(m); break;
       case 'LOG': addLog(m.line); break;
-      case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); break;
+      case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); else if (m.for === 'LOGIN') flash('✓ ' + m.info); break;
       case 'DIAG': reportText = JSON.stringify(m.report, null, 2); $('#report').value = reportText; flash('Bericht erstellt'); break;
     }
   }
@@ -210,6 +220,12 @@
   $('#textform').addEventListener('submit', function (e) {
     e.preventDefault(); var t = $('#textin').value; if (!t) { send('KEY', { key: 'ENTER' }); return; }
     send('KEY_INPUT', { text: t }); $('#textin').value = '';
+  });
+  $('#loginform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var u = $('#lguser').value.trim(), p = $('#lgpass').value;
+    if (!u && !p) { flash('E-Mail und Passwort eingeben'); return; }
+    if (send('LOGIN', { user: u, pass: p, submit: $('#lgsubmit').checked })) { flash('Wird am TV eingetragen …'); $('#lgpass').value = ''; $('#lgpass').blur(); }
   });
   $('#dbl').addEventListener('click', function () { send('MOUSE_CLICK', { double: true }); });
 

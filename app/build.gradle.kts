@@ -11,8 +11,19 @@ android {
         applicationId = "app.tvbrowser.probe"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    // Fester Test-Schlüssel im Repo, damit neue Versionen sich über alte installieren lassen.
+    // Nur für den Prototyp – niemals für eine Store-Version verwenden.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("signing/probe-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

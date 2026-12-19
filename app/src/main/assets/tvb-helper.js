@@ -198,6 +198,45 @@
     Promise.all(jobs).then(function () { send({ t: 'diag', page: out }); });
   }
 
+  // --- Login-Hilfe ------------------------------------------------------------------
+  function visible(el) {
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+  function loginFields() {
+    var ins = Array.prototype.slice.call(document.querySelectorAll('input')).filter(function (i) {
+      return visible(i) && !i.disabled && !i.readOnly;
+    });
+    var isText = function (i) { return /^(text|email|tel|)$/.test(i.type || ''); };
+    var hint = function (i) {
+      return /^(email|tel)$/.test(i.type) || /username|email/.test(i.autocomplete || '') ||
+        /mail|user|login|account|phone|konto/i.test([i.name, i.id, i.placeholder, i.getAttribute('aria-label')].join(' '));
+    };
+    var pw = null, user = null, k;
+    for (k = 0; k < ins.length; k++) if (ins[k].type === 'password') { pw = ins[k]; break; }
+    if (pw) for (k = ins.indexOf(pw) - 1; k >= 0; k--) if (isText(ins[k])) { user = ins[k]; break; }
+    if (!user) for (k = 0; k < ins.length; k++) if (isText(ins[k]) && hint(ins[k])) { user = ins[k]; break; }
+    return { pw: pw, user: user };
+  }
+  function setVal(el, v) {
+    var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    el.focus();
+    d.set.call(el, v);  // auch für React/Vue-Formulare
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function findLogin() {
+    var f = loginFields();
+    if (f.pw || f.user) send({ t: 'loginform', pw: !!f.pw, user: !!f.user });
+  }
+  function fillLogin(o) {
+    var f = loginFields(), done = [];
+    if (f.user && o.user) { setVal(f.user, o.user); done.push('E-Mail'); }
+    if (f.pw && o.pass) { setVal(f.pw, o.pass); done.push('Passwort'); }
+    if (f.pw) f.pw.focus(); else if (f.user) f.user.focus();
+    send({ t: 'login', fields: done });
+  }
+
   // --- Befehle von der App --------------------------------------------------------
   function handle(o) {
     var v = best();
@@ -232,6 +271,8 @@
       case 'insert': insert(o.text || ''); return;
       case 'scroll': jsScroll(o); return;
       case 'diag': diag(); return;
+      case 'findlogin': findLogin(); return;
+      case 'login': fillLogin(o); return;
     }
   }
 
