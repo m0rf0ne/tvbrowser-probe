@@ -492,6 +492,8 @@ class MainActivity : Activity() {
             "diag" -> { pendingDiag?.invoke(o); pendingDiag = null }
             "loginform" -> loginSearch?.let { if (!it.sent) it.candidates.add(f to o) }
             "logindiag" -> loginSearch?.let { it.diag = o }
+            "field" -> server?.broadcast(JSONObject().put("type", "FIELD").put("on", o.optBoolean("on"))
+                .put("kind", o.optString("kind")).put("search", o.optBoolean("search")).put("label", o.optString("label")))
             "focus" -> { val cb = pendingFocus; pendingFocus = null; cb?.invoke(if (o.isNull("kind")) null else o.optString("kind")) }
             "login" -> onLoginFilled(o)
             "log" -> log("[$where] ${o.optString("msg")}")

@@ -36,11 +36,21 @@
   input[type=range] { width:50%; }
   textarea { width:100%; height:140px; background:#0f1626; color:var(--text); border:1px solid var(--line); border-radius:12px; font:12px ui-monospace,monospace; padding:8px; }
   pre#log { white-space:pre-wrap; word-break:break-word; font:12px/1.45 ui-monospace,monospace; background:#0f1626; border:1px solid var(--line); border-radius:12px; padding:8px; max-height:340px; overflow:auto; margin:0; }
+  #kb { position:fixed; left:0; right:0; top:0; z-index:20; background:var(--accent); padding:calc(env(safe-area-inset-top) + 10px) 14px 12px; box-shadow:0 6px 24px #0008; display:none; }
+  #kb.on { display:block; }
+  #kb .lbl { font-size:14px; margin-bottom:6px; color:#fff; }
+  #kb form { margin:0; }
+  #kb input { flex:1; min-width:0; font-size:17px; padding:12px; border-radius:12px; border:0; background:#fff; color:#111; }
+  #kb button { background:#141b2d; border-color:#141b2d; }
   #flash { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 18px); transform:translateX(-50%); background:#000c; padding:9px 14px; border-radius:12px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   #flash.on { opacity:1; }
 </style>
 </head>
 <body>
+<div id="kb" role="dialog" aria-label="Texteingabe für das Feld am TV">
+  <div class="lbl" id="kblbl">Textfeld am TV aktiv – hier tippen zum Schreiben</div>
+  <form id="kbform"><input id="kbin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send"><button id="kbsend">Senden</button><button type="button" id="kbx" aria-label="Schließen">✕</button></form>
+</div>
 <header><span id="dot"></span><span id="conn">Verbinde …</span><span id="rtt"></span></header>
 
 <div class="card"><div id="title">–</div><div id="url"></div><div id="video"></div></div>
@@ -171,6 +181,7 @@
       case 'STATUS': renderStatus(m); break;
       case 'LOG': addLog(m.line); break;
       case 'ACK': if (!m.ok) flash('⚠ ' + (m.info || m.for)); else if (m.for === 'OPEN_URL') flash('Geöffnet am TV'); else if (m.for === 'LOGIN') { flash('✓ ' + m.info); if (!/E-Mail eingetragen/.test(m.info)) $('#lgpass').value = ''; } else if (m.for === 'ZOOM') flash(m.info); break;
+      case 'FIELD': onField(m); break;
       case 'DIAG': reportText = JSON.stringify(m.report, null, 2); $('#report').value = reportText; flash('Bericht erstellt'); break;
     }
   }
@@ -221,6 +232,34 @@
     e.preventDefault(); var t = $('#textin').value; if (!t) { send('KEY', { key: 'ENTER' }); return; }
     send('KEY_INPUT', { text: t }); $('#textin').value = '';
   });
+  // Tastatur-Leiste: erscheint, sobald am TV ein Textfeld aktiv ist
+  var kb = $('#kb'), kbin = $('#kbin'), kbSearch = false, kbHide = null;
+  function onField(m) {
+    clearTimeout(kbHide);
+    if (m.on) {
+      kbSearch = !!m.search;
+      var pw = m.kind === 'password';
+      kbin.type = pw ? 'password' : (m.kind === 'email' ? 'email' : 'text');
+      kbin.setAttribute('autocomplete', pw ? 'current-password' : (m.kind === 'email' ? 'username' : 'off'));
+      kbin.setAttribute('enterkeyhint', kbSearch ? 'search' : 'send');
+      $('#kblbl').textContent = (pw ? 'Passwortfeld' : 'Textfeld') + ' am TV' + (m.label ? ': „' + m.label + '“' : '') + ' – hier tippen zum Schreiben';
+      $('#kbsend').textContent = kbSearch ? 'Suchen' : 'Senden';
+      kb.classList.add('on');
+      try { kbin.focus(); } catch (e) {}   // iOS öffnet die Tastatur erst nach einem Tipp ins Feld
+    } else if (document.activeElement !== kbin) {
+      kbHide = setTimeout(function () { kb.classList.remove('on'); }, 400);
+    }
+  }
+  $('#kbform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var t = kbin.value;
+    if (t) send('KEY_INPUT', { text: t });
+    if (kbSearch || !t) send('KEY', { key: 'ENTER' });
+    kbin.value = '';
+    if (kbSearch) { kbin.blur(); kb.classList.remove('on'); }
+  });
+  $('#kbx').addEventListener('click', function () { kbin.value = ''; kbin.blur(); kb.classList.remove('on'); });
+
   $('#loginform').addEventListener('submit', function (e) {
     e.preventDefault();
     var u = $('#lguser').value.trim(), p = $('#lgpass').value;

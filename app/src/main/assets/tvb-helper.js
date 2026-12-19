@@ -271,6 +271,22 @@
     document.documentElement.style.zoom = (v && v !== 100) ? String(v / 100) : '';
   }
 
+  // --- Textfeld-Fokus melden (damit am iPhone die Eingabe erscheint) ------------------
+  var lastField = '';
+  function reportField() {
+    var el = document.hasFocus() ? deepActive() : null, o;
+    if (editable(el)) {
+      var label = (el.getAttribute('aria-label') || el.placeholder || el.name || el.title || '').slice(0, 40);
+      var search = el.type === 'search' || el.getAttribute('role') === 'combobox' || el.getAttribute('role') === 'searchbox' ||
+        /such|search|query|^q$/i.test([el.name, el.id, label, el.getAttribute('enterkeyhint')].join(' '));
+      o = { t: 'field', on: true, kind: el.type === 'password' ? 'password' : (el.type === 'email' ? 'email' : 'text'), search: search, label: label };
+    } else o = { t: 'field', on: false };
+    var sig = JSON.stringify(o);
+    if (sig !== lastField) { lastField = sig; send(o); }
+  }
+  document.addEventListener('focusin', function () { setTimeout(reportField, 0); }, true);
+  document.addEventListener('focusout', function () { setTimeout(reportField, 80); }, true);
+
   // --- Befehle von der App --------------------------------------------------------
   function handle(o) {
     var v = best();
